@@ -1,0 +1,1384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CityNova — AI Smart City Digital Twin & Civic Intelligence Platform</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            civic: {
+              50: '#f0f7ff', 100: '#e0effe', 500: '#0284c7', 600: '#0369a1',
+              700: '#075985', 800: '#0c4a6e', 900: '#0f172a'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- React & Babel -->
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <!-- Leaflet CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <!-- Three.js 3D Engine for VR Digital Twin -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- Google Fonts Inter -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+  
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .glass-panel { background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+    .glass-card { background: rgba(30, 41, 59, 0.65); backdrop-filter: blur(8px); border: 1px solid rgba(255, 255, 255, 0.08); }
+    .gradient-text { background: linear-gradient(135deg, #38bdf8, #818cf8, #c084fc); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .leaflet-container { width: 100%; height: 100%; background-color: #0f172a !important; border-radius: 0.75rem; }
+    .leaflet-popup-content-wrapper { background: #1e293b !important; color: #f8fafc !important; border: 1px solid rgba(255, 255, 255, 0.15); }
+    .leaflet-popup-tip { background: #1e293b !important; }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // AI Provider Badge Component
+    function AiBadge({ provider = "Smart AI Vision Engine" }) {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-gradient-to-r from-sky-950 via-indigo-950 to-purple-950 text-sky-200 border border-sky-500/40 shadow-lg">
+          <span className="text-sky-400">✨</span> Smart AI Vision Engine
+          <span className="text-[10px] font-bold opacity-90 bg-sky-900/60 px-1.5 py-0.5 rounded border border-sky-500/30">Active</span>
+        </span>
+      );
+    }
+
+    // Priority Badge Component
+    function PriorityBadge({ priority = "Standard", severity = 5 }) {
+      const prio = priority.toLowerCase();
+      if (prio === "emergency") {
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-950/80 text-rose-300 border border-rose-500/50 animate-pulse">
+            🚨 Tier 1 Emergency ({severity}/10)
+          </span>
+        );
+      }
+      if (prio === "high") {
+        return (
+          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-950/70 text-amber-300 border border-amber-500/40">
+            ⚠️ Tier 2 High Impact ({severity}/10)
+          </span>
+        );
+      }
+      return (
+        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-800 text-slate-300 border border-slate-700">
+          ℹ️ Tier 3 Standard ({severity}/10)
+        </span>
+      );
+    }
+
+    // Leaflet Map Component
+    function MapView({ points = [], height = "380px" }) {
+      const mapContainerRef = useRef(null);
+      const mapInstanceRef = useRef(null);
+
+      useEffect(() => {
+        if (mapContainerRef.current) {
+          if (mapContainerRef.current._leaflet_id) {
+            delete mapContainerRef.current._leaflet_id;
+          }
+          if (mapInstanceRef.current) {
+            try { mapInstanceRef.current.remove(); } catch(e) {}
+            mapInstanceRef.current = null;
+          }
+        }
+
+        try {
+          const center = points.length > 0 && points[0].latitude ? [points[0].latitude, points[0].longitude] : [37.7749, -122.4194];
+          const map = L.map(mapContainerRef.current).setView(center, 13);
+          mapInstanceRef.current = map;
+
+          L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+            attribution: '&copy; OpenStreetMap &copy; CARTO'
+          }).addTo(map);
+
+          points.forEach(pt => {
+            if (!pt.latitude || !pt.longitude) return;
+            const color = pt.priority === 'Emergency' ? '#f43f5e' : pt.priority === 'High' ? '#f59e0b' : '#38bdf8';
+            
+            const customIcon = L.divIcon({
+              className: 'custom-marker',
+              html: `<div style="background-color: ${color}; width: 16px; height: 16px; border-radius: 50%; border: 3px solid #0f172a; box-shadow: 0 0 12px ${color};"></div>`,
+              iconSize: [16, 16]
+            });
+
+            const marker = L.marker([pt.latitude, pt.longitude], { icon: customIcon }).addTo(map);
+            marker.bindPopup(`
+              <div style="font-size: 12px;">
+                <strong style="color: #38bdf8;">${pt.ticket_number || 'Ticket'}</strong><br/>
+                <b>${pt.issue_type}</b><br/>
+                <span>${pt.location_name || ''}</span><br/>
+                <span style="color: #10b981;">Status: ${pt.status}</span>
+              </div>
+            `);
+          });
+        } catch (err) {
+          console.error("Map render error:", err);
+        }
+
+        return () => {
+          if (mapInstanceRef.current) {
+            try { mapInstanceRef.current.remove(); } catch(e) {}
+            mapInstanceRef.current = null;
+          }
+        };
+      }, [points]);
+
+      return <div ref={mapContainerRef} style={{ height }} className="w-full rounded-2xl overflow-hidden shadow-2xl border border-slate-800"></div>;
+    }
+
+    // 3D VR Digital Twin Component (Three.js WebGL & WebXR)
+    function VrDigitalTwinCanvas({ tickets = [], onSelectTicket }) {
+      const containerRef = useRef(null);
+      const [isNight, setIsNight] = useState(true);
+      const [wireframe, setWireframe] = useState(false);
+      const [heatmap, setHeatmap] = useState(false);
+      const [autoRotate, setAutoRotate] = useState(false);
+      const [selected, setSelected] = useState(null);
+
+      const autoRotateRef = useRef(autoRotate);
+      useEffect(() => {
+        autoRotateRef.current = autoRotate;
+      }, [autoRotate]);
+
+      useEffect(() => {
+        const container = containerRef.current;
+        if (!container || !window.THREE) return;
+
+        const THREE = window.THREE;
+        const width = container.clientWidth || 800;
+        const height = 550;
+
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(isNight ? 0x050b14 : 0x87ceeb);
+        scene.fog = new THREE.FogExp2(isNight ? 0x050b14 : 0xcce0ff, 0.008);
+
+        const camera = new THREE.PerspectiveCamera(55, width / height, 0.1, 1000);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(width, height);
+        renderer.shadowMap.enabled = true;
+
+        container.replaceChildren();
+        container.appendChild(renderer.domElement);
+
+        // Spherical Camera Controls (Manual rotation & zoom)
+        let isDragging = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let spherical = { radius: 75, theta: Math.PI / 4, phi: Math.PI / 3 };
+
+        const updateCameraPosition = () => {
+          spherical.phi = Math.max(0.05, Math.min(Math.PI / 2 - 0.05, spherical.phi));
+          camera.position.x = spherical.radius * Math.sin(spherical.phi) * Math.sin(spherical.theta);
+          camera.position.y = spherical.radius * Math.cos(spherical.phi);
+          camera.position.z = spherical.radius * Math.sin(spherical.phi) * Math.cos(spherical.theta);
+          camera.lookAt(0, 0, 0);
+        };
+        updateCameraPosition();
+
+        const onMouseDown = (e) => {
+          if (e.button === 0) {
+            isDragging = true;
+            previousMousePosition = { x: e.clientX, y: e.clientY };
+          }
+        };
+
+        const onMouseMove = (e) => {
+          if (!isDragging) return;
+          const deltaX = e.clientX - previousMousePosition.x;
+          const deltaY = e.clientY - previousMousePosition.y;
+
+          spherical.theta -= deltaX * 0.005;
+          spherical.phi -= deltaY * 0.005;
+
+          updateCameraPosition();
+          previousMousePosition = { x: e.clientX, y: e.clientY };
+        };
+
+        const onMouseUp = () => {
+          isDragging = false;
+        };
+
+        const onWheel = (e) => {
+          e.preventDefault();
+          spherical.radius = Math.max(20, Math.min(160, spherical.radius + e.deltaY * 0.05));
+          updateCameraPosition();
+        };
+
+        const domElem = renderer.domElement;
+        domElem.addEventListener('mousedown', onMouseDown);
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+        domElem.addEventListener('wheel', onWheel, { passive: false });
+
+        // Lighting
+        const ambLight = new THREE.AmbientLight(isNight ? 0x1e293b : 0xffffff, isNight ? 0.6 : 1.2);
+        scene.add(ambLight);
+
+        const dirLight = new THREE.DirectionalLight(isNight ? 0x38bdf8 : 0xfffaed, isNight ? 0.8 : 1.5);
+        dirLight.position.set(40, 60, 20);
+        dirLight.castShadow = true;
+        scene.add(dirLight);
+
+        // Ground & Grid
+        const groundGeo = new THREE.PlaneGeometry(160, 160);
+        const groundMat = new THREE.MeshStandardMaterial({ color: isNight ? 0x090d16 : 0x1e293b, roughness: 0.8 });
+        const ground = new THREE.Mesh(groundGeo, groundMat);
+        ground.rotation.x = -Math.PI / 2;
+        ground.receiveShadow = true;
+        scene.add(ground);
+
+        const grid = new THREE.GridHelper(160, 40, isNight ? 0x38bdf8 : 0x64748b, isNight ? 0x1e293b : 0x94a3b8);
+        grid.position.y = 0.05;
+        scene.add(grid);
+
+        // Procedural 3D City Buildings
+        const bGroup = new THREE.Group();
+        const gridSize = 5;
+        const blockSpacing = 16;
+        for (let x = -gridSize; x <= gridSize; x++) {
+          for (let z = -gridSize; z <= gridSize; z++) {
+            if (Math.abs(x) === 1 || Math.abs(z) === 1) continue;
+            const h = 8 + Math.floor(Math.abs(Math.sin(x * 12 + z * 4)) * 26);
+            const bGeo = new THREE.BoxGeometry(10, h, 10);
+            const bMat = new THREE.MeshStandardMaterial({
+              color: wireframe ? 0x38bdf8 : (isNight ? 0x0f172a : 0x334155),
+              wireframe,
+              emissive: wireframe ? 0x0284c7 : (isNight ? 0x0284c7 : 0x000000),
+              emissiveIntensity: wireframe ? 0.4 : (isNight ? 0.15 : 0)
+            });
+            const bMesh = new THREE.Mesh(bGeo, bMat);
+            bMesh.position.set(x * blockSpacing, h / 2, z * blockSpacing);
+            bMesh.castShadow = true;
+            bMesh.receiveShadow = true;
+            bGroup.add(bMesh);
+          }
+        }
+        scene.add(bGroup);
+
+        // Floating 3D Complaint Markers & Risk Domes
+        const mGroup = new THREE.Group();
+        tickets.forEach((t, i) => {
+          const col = t.priority === 'Emergency' ? 0xf43f5e : (t.priority === 'High' ? 0xf59e0b : 0x0284c7);
+          const x = ((i % 5) - 2) * 18;
+          const z = (Math.floor(i / 5) - 2) * 18;
+          const y = 8;
+
+          // 1. Octahedron Pin
+          const pGeo = new THREE.OctahedronGeometry(1.5, 0);
+          const pMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.7 });
+          const pin = new THREE.Mesh(pGeo, pMat);
+          pin.position.set(x, y, z);
+          pin.userData = { ticket: t, baseY: y };
+          mGroup.add(pin);
+
+          // 2. Light Beacon Beam
+          const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.4, 8, 8), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.4 }));
+          beam.position.set(x, y - 4, z);
+          beam.userData = { ticket: t };
+          mGroup.add(beam);
+
+          // 3. Risk Heatmap Wireframe Sphere Dome
+          if (heatmap) {
+            const hGeo = new THREE.SphereGeometry(7, 16, 16);
+            const hMat = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.35, wireframe: true });
+            const hMesh = new THREE.Mesh(hGeo, hMat);
+            hMesh.position.set(x, 2, z);
+            hMesh.userData = { ticket: t };
+            mGroup.add(hMesh);
+          }
+        });
+        scene.add(mGroup);
+
+        // Dynamic Raycasting for 3D Pin Selection
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        const getIntersectedTicket = (e) => {
+          const rect = renderer.domElement.getBoundingClientRect();
+          mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          mouse.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          raycaster.setFromCamera(mouse, camera);
+          const intersects = raycaster.intersectObjects(mGroup.children, true);
+          if (intersects.length > 0) {
+            let obj = intersects[0].object;
+            while (obj && !obj.userData.ticket && obj.parent) obj = obj.parent;
+            if (obj && obj.userData.ticket) return obj.userData.ticket;
+          }
+          return null;
+        };
+
+        const handlePointer = (e) => {
+          const ticket = getIntersectedTicket(e);
+          if (ticket) {
+            setSelected(ticket);
+            if (onSelectTicket) onSelectTicket(ticket);
+          }
+        };
+
+        renderer.domElement.addEventListener('pointerdown', handlePointer);
+
+        // Render loop
+        let clock = new THREE.Clock();
+        let animId;
+        const animate = () => {
+          animId = requestAnimationFrame(animate);
+          const elapsed = clock.getElapsedTime();
+
+          // Optional Auto Rotate
+          if (autoRotateRef.current) {
+            spherical.theta += 0.002;
+            updateCameraPosition();
+          }
+
+          // Animate floating 3D markers
+          mGroup.children.forEach((obj, idx) => {
+            if (obj.userData.baseY) {
+              obj.position.y = obj.userData.baseY + Math.sin(elapsed * 2.5 + idx) * 0.4;
+              obj.rotation.y += 0.02;
+            }
+          });
+
+          renderer.render(scene, camera);
+        };
+        animate();
+
+        return () => {
+          cancelAnimationFrame(animId);
+          if (domElem) {
+            domElem.removeEventListener('pointerdown', handlePointer);
+            domElem.removeEventListener('mousedown', onMouseDown);
+            domElem.removeEventListener('wheel', onWheel);
+          }
+          window.removeEventListener('mousemove', onMouseMove);
+          window.removeEventListener('mouseup', onMouseUp);
+          renderer.dispose();
+        };
+      }, [tickets, isNight, wireframe, heatmap]);
+
+      return (
+        <div className="relative w-full rounded-3xl overflow-hidden border border-slate-800 shadow-2xl bg-slate-950">
+          
+          {/* Floating Header Overlay */}
+          <div className="absolute top-4 left-4 flex items-center gap-3 z-10 pointer-events-none">
+            <div className="pointer-events-auto glass-panel px-3 py-1.5 rounded-2xl border border-slate-700 flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+              <div>
+                <div className="text-xs font-black text-white">🥽 3D Spatial VR Twin</div>
+                <div className="text-[10px] text-slate-400 font-semibold">Manual Drag to Rotate • Scroll to Zoom</div>
+              </div>
+            </div>
+          </div>
+
+          {/* Floating Controls */}
+          <div className="absolute bottom-4 left-4 flex items-center gap-2 z-10">
+            <button onClick={() => setIsNight(!isNight)} className="glass-card px-3 py-2 rounded-xl border border-slate-700 text-xs font-bold text-slate-200 hover:bg-slate-800">
+              {isNight ? '☀️ Day Mode' : '🌙 Night Mode'}
+            </button>
+            <button onClick={() => setWireframe(!wireframe)} className={`glass-card px-3 py-2 rounded-xl border text-xs font-bold ${wireframe ? 'border-sky-500 text-sky-400 bg-sky-950/60' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+              ✨ Matrix Wireframe
+            </button>
+            <button onClick={() => setHeatmap(!heatmap)} className={`glass-card px-3 py-2 rounded-xl border text-xs font-bold ${heatmap ? 'border-rose-500 text-rose-400 bg-rose-950/60' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+              🔥 Risk Heatmap
+            </button>
+            <button onClick={() => setAutoRotate(!autoRotate)} className={`glass-card px-3 py-2 rounded-xl border text-xs font-bold ${autoRotate ? 'border-emerald-500 text-emerald-400 bg-emerald-950/60' : 'border-slate-700 text-slate-300 hover:bg-slate-800'}`}>
+              🔄 Auto Rotate: {autoRotate ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          <div ref={containerRef} style={{ height: "550px", width: "100%" }} className="cursor-grab active:cursor-grabbing" />
+
+          {/* Floating 3D Holographic HUD Popup */}
+          {selected && (
+            <div className="absolute top-4 right-4 w-72 glass-panel p-4 rounded-2xl border border-sky-500/40 shadow-2xl space-y-2 z-20">
+              <div className="flex items-center justify-between">
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-500/30">3D Spatial HUD</span>
+                <button onClick={() => setSelected(null)} className="text-slate-400 hover:text-white font-bold">✕</button>
+              </div>
+              <div className="text-xs font-bold text-white">{selected.issue_type || selected.title}</div>
+              <p className="text-[11px] text-slate-300 line-clamp-2">{selected.description}</p>
+              {selected.image_url && <img src={selected.image_url} alt="Proof" className="w-full h-24 object-cover rounded-lg border border-slate-800" />}
+              <div className="text-[10px] font-semibold text-emerald-400">Status: {selected.status}</div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    // Main Application Component
+    function App() {
+      const [currentUser, setCurrentUser] = useState(null);
+      const [view, setView] = useState('login'); // login, landing, report, analysis, my-reports, municipal, intelligence, simulator
+
+      const [loginRole, setLoginRole] = useState('citizen');
+      const [loginEmail, setLoginEmail] = useState('citizen@civix.gov');
+      const [loginPassword, setLoginPassword] = useState('password123');
+
+      const [analysisData, setAnalysisData] = useState(null);
+      const [tickets, setTickets] = useState([]);
+      const [stats, setStats] = useState(null);
+      const [intelMetrics, setIntelMetrics] = useState(null);
+      const [loading, setLoading] = useState(false);
+
+      // Voice note simulation state
+      const [isRecording, setIsRecording] = useState(false);
+      const [voiceText, setVoiceText] = useState('');
+
+      // Digital Twin Simulator State
+      const [simBudget, setSimBudget] = useState(500000);
+      const [simProject, setSimProject] = useState('flood_defenses');
+      const [simResult, setSimResult] = useState(null);
+
+      // Report form state
+      const [selectedFile, setSelectedFile] = useState(null);
+      const [imagePreview, setImagePreview] = useState(null);
+      const [description, setDescription] = useState('');
+      const [locationName, setLocationName] = useState('742 Market Street, Metro City');
+      const [lat, setLat] = useState(37.7749);
+      const [lng, setLng] = useState(-122.4194);
+
+      // Filters for Municipal Dashboard
+      const [filterPriority, setFilterPriority] = useState('');
+      const [filterDept, setFilterDept] = useState('');
+      const [filterStatus, setFilterStatus] = useState('');
+      const [searchQuery, setSearchQuery] = useState('');
+
+      // Selected ticket for details & verification modal
+      const [selectedTicket, setSelectedTicket] = useState(null);
+      const [afterFile, setAfterFile] = useState(null);
+      const [afterPreview, setAfterPreview] = useState(null);
+      const [isVerifying, setIsVerifying] = useState(false);
+
+      useEffect(() => {
+        if (navigator.geolocation) {
+          navigator.geolocation.getCurrentPosition(
+            (pos) => {
+              setLat(pos.coords.latitude);
+              setLng(pos.coords.longitude);
+              setLocationName(`GPS: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)}`);
+            },
+            () => {}
+          );
+        }
+        fetchDashboardData();
+      }, []);
+
+      const fetchDashboardData = () => {
+        fetch('/api/tickets')
+          .then(res => res.json())
+          .then(data => setTickets(data))
+          .catch(err => console.error(err));
+
+        fetch('/api/dashboard/stats')
+          .then(res => res.json())
+          .then(data => setStats(data))
+          .catch(err => console.error(err));
+
+        fetch('/api/intelligence/metrics')
+          .then(res => res.json())
+          .then(data => setIntelMetrics(data))
+          .catch(err => console.error(err));
+      };
+
+      const handleLogin = (e) => {
+        e.preventDefault();
+        const userObj = {
+          email: loginEmail,
+          role: loginRole,
+          name: loginRole === 'citizen' ? 'Citizen User' : loginRole === 'municipal' ? 'Municipal Officer' : 'City Administrator'
+        };
+        setCurrentUser(userObj);
+
+        if (loginRole === 'citizen') setView('report');
+        else if (loginRole === 'municipal') setView('municipal');
+        else setView('simulator');
+      };
+
+      const handleToggleVoiceRecord = () => {
+        if (!isRecording) {
+          setIsRecording(true);
+          setVoiceText('Recording voice note via Whisper AI...');
+          setTimeout(() => {
+            setIsRecording(false);
+            const mockSpeechText = "Exposed electrical wire dangling dangerously near public transport stop and deep pothole causing traffic obstruction.";
+            setDescription(prev => prev ? `${prev} [Voice Transcription]: ${mockSpeechText}` : `[Voice Transcription]: ${mockSpeechText}`);
+            setVoiceText('✓ Speech converted to text cleanly.');
+          }, 2500);
+        }
+      };
+
+      const handleImageSelect = (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          setSelectedFile(file);
+          const reader = new FileReader();
+          reader.onloadend = () => setImagePreview(reader.result);
+          reader.readAsDataURL(file);
+        }
+      };
+
+      const handleRunAnalysis = async (e) => {
+        e.preventDefault();
+        if (!selectedFile) {
+          alert('Please upload a street photo.');
+          return;
+        }
+
+        setLoading(true);
+        const formData = new FormData();
+        formData.append('image', selectedFile);
+        formData.append('description', description);
+        formData.append('latitude', lat);
+        formData.append('longitude', lng);
+
+        try {
+          const res = await fetch('/api/analyze-image', { method: 'POST', body: formData });
+          const data = await res.json();
+          setAnalysisData({ ...data, image_preview: imagePreview, location_name: locationName, text_description: description, latitude: lat, longitude: lng });
+          setLoading(false);
+          setView('analysis');
+        } catch (err) {
+          console.error(err);
+          setLoading(false);
+          alert('Analysis failed. Check backend connection.');
+        }
+      };
+
+      const handleConfirmSubmitReport = async () => {
+        if (!analysisData) return;
+        setLoading(true);
+
+        const payload = {
+          image_url: analysisData.image_url || analysisData.image_preview || "/uploads/demo.jpg",
+          text_description: analysisData.text_description || "",
+          latitude: analysisData.latitude || 37.7749,
+          longitude: analysisData.longitude || -122.4194,
+          location_name: analysisData.location_name || "Market Street",
+          ward: "Downtown Ward",
+          ai_provider: analysisData.ai_provider,
+          authenticity_status: analysisData.authenticity.status,
+          authenticity_confidence: analysisData.authenticity.confidence,
+          authenticity_reason: analysisData.authenticity.reason,
+          issues: analysisData.issues
+        };
+
+        try {
+          await fetch('/api/reports', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          setLoading(false);
+          fetchDashboardData();
+          setView('municipal');
+        } catch (err) {
+          console.error(err);
+          setLoading(false);
+        }
+      };
+
+      const handleRunDigitalTwinSimulation = (e) => {
+        e.preventDefault();
+        let reduction = 45;
+        let healthImpact = "+16 pts";
+        let rois = "4.5x ROI";
+        let summary = "Smart storm drainage & flood gate simulation predicts 52% rain flood reduction in Downtown & South Wards, preventing $1.2M in annual water damage.";
+
+        if (simProject === 'ev_grid') {
+          reduction = 38;
+          healthImpact = "+14 pts";
+          rois = "3.9x ROI";
+          summary = "Placement of 45 smart EV charging stations and solar streetlamps reduces electrical overload risks by 80% while boosting green transport adoption.";
+        } else if (simProject === 'road_resurface') {
+          reduction = 58;
+          healthImpact = "+20 pts";
+          rois = "5.4x ROI";
+          summary = "Polymer asphalt resurfacing corridor eliminates recurring pothole fatigue, saving 62% in annual road repair dispatch costs.";
+        } else if (simProject === 'transit_ai') {
+          reduction = 40;
+          healthImpact = "+12 pts";
+          rois = "4.1x ROI";
+          summary = "AI signal timing at pinch point intersections reduces traffic delay by 28% and cuts congestion-related incidents.";
+        }
+
+        setSimResult({
+          project: simProject,
+          budget: simBudget,
+          complaint_reduction: reduction,
+          health_impact: healthImpact,
+          roi: rois,
+          summary: summary
+        });
+      };
+
+      const handleStatusUpdate = async (ticketId, newStatus) => {
+        try {
+          await fetch(`/api/tickets/${ticketId}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: newStatus })
+          });
+          fetchDashboardData();
+          if (selectedTicket && selectedTicket.id === ticketId) {
+            setSelectedTicket({ ...selectedTicket, status: newStatus });
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      };
+
+      const handleAfterImageSelect = (e) => {
+        const file = e.target.files[0];
+        if (file) {
+          setAfterFile(file);
+          const reader = new FileReader();
+          reader.onloadend = () => setAfterPreview(reader.result);
+          reader.readAsDataURL(file);
+        }
+      };
+
+      const handleUploadRepairProof = async (e) => {
+        e.preventDefault();
+        if (!selectedTicket || !afterFile) return;
+
+        setIsVerifying(true);
+        const formData = new FormData();
+        formData.append('after_image', afterFile);
+        formData.append('notes', 'Field supervisor photo verification');
+
+        try {
+          const res = await fetch(`/api/tickets/${selectedTicket.id}/repair-proof`, {
+            method: 'POST',
+            body: formData
+          });
+          const data = await res.json();
+          setIsVerifying(false);
+          const isVerified = data.verification_status === 'VERIFIED' || data.verification_status === 'Verified' || data.verification_status === 'Rectified';
+          setSelectedTicket({
+            ...selectedTicket,
+            status: isVerified ? 'Resolved' : 'In Progress',
+            after_image_url: data.after_image_url,
+            verification_status: data.verification_status,
+            match_score: data.match_score,
+            same_issue: data.same_issue,
+            same_location_context: data.same_location_context,
+            repair_evidence: data.repair_evidence,
+            verification_confidence: data.confidence,
+            verification_ai_provider: data.ai_provider,
+            notes: data.explanation
+          });
+          fetchDashboardData();
+        } catch (err) {
+          console.error(err);
+          setIsVerifying(false);
+        }
+      };
+
+      // Filtered tickets for Municipal Portal
+      const filteredTickets = tickets.filter(t => {
+        if (filterPriority && t.priority !== filterPriority) return false;
+        if (filterDept && t.department_id !== parseInt(filterDept)) return false;
+        if (filterStatus && t.status !== filterStatus) return false;
+        if (searchQuery) {
+          const q = searchQuery.toLowerCase();
+          return t.ticket_number.toLowerCase().includes(q) || t.issue_type.toLowerCase().includes(q) || t.location_name.toLowerCase().includes(q);
+        }
+        return true;
+      });
+
+      return (
+        <div className="flex flex-col min-h-screen">
+          {/* CityNova AI Vision Header Banner */}
+          <div className="bg-gradient-to-r from-sky-950 via-slate-900 to-indigo-950 text-sky-200 text-xs py-1.5 px-4 text-center border-b border-sky-500/20 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-semibold">
+              <span>✨ Powered by Smart AI Vision & Triage Engine</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <AiBadge provider="Smart AI Vision Engine" />
+            </div>
+          </div>
+
+          {/* Top Navigation */}
+          <header className="sticky top-0 z-50 glass-panel border-b border-slate-800 shadow-2xl px-6 py-3">
+            <div className="max-w-7xl mx-auto flex items-center justify-between">
+              <div className="flex items-center gap-3 cursor-pointer" onClick={() => setView('landing')}>
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-purple-600 p-0.5 shadow-lg">
+                  <div className="w-full h-full bg-slate-950 rounded-[10px] flex items-center justify-center font-black text-sky-400">⚡</div>
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-extrabold text-xl tracking-tight text-white">City<span className="text-sky-400">Nova</span></span>
+                    <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-500/30">AI Digital Twin</span>
+                  </div>
+                  <p className="text-[10px] text-slate-400">Tri-Party Smart City Platform</p>
+                </div>
+              </div>
+
+              <nav className="hidden md:flex items-center gap-1">
+                {[
+                  { id: 'landing', label: 'Home', roles: ['all'] },
+                  { id: 'report', label: '1. Citizen Portal', roles: ['citizen'] },
+                  { id: 'municipal', label: '2. Municipal Portal', roles: ['municipal', 'municipal_officer'] },
+                  { id: 'simulator', label: '3. Government Digital Twin', roles: ['municipal', 'municipal_officer'] },
+                  { id: 'intelligence', label: 'City Intelligence', roles: ['all'] },
+                  { id: 'vr-twin', label: '🥽 3D VR Twin', roles: ['all'] }
+                ]
+                .filter(item => item.roles.includes('all') || (currentUser && item.roles.includes(currentUser.role)))
+                .map(item => (
+                  <button
+                    key={item.id}
+                    onClick={() => setView(item.id)}
+                    className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+                      view === item.id ? 'bg-sky-500/20 text-sky-400 border border-sky-500/30 shadow' : 'text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </nav>
+
+              <div className="flex items-center gap-3">
+                {currentUser ? (
+                  <div className="flex items-center gap-3">
+                    <div className="text-right hidden sm:block">
+                      <p className="text-xs font-bold text-slate-200">{currentUser.name}</p>
+                      <p className="text-[10px] text-sky-400 uppercase font-semibold">{currentUser.role === 'citizen' ? 'Citizen Account' : 'Municipal Officer'}</p>
+                    </div>
+                    <button onClick={() => { setCurrentUser(null); setView('login'); }} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-950/80 text-rose-300 border border-rose-500/30 hover:bg-rose-900 transition-colors">
+                      🔒 Log Out
+                    </button>
+                  </div>
+                ) : (
+                  <button onClick={() => setView('login')} className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-sky-500 to-indigo-600 shadow-lg">
+                    🔑 Portal Login
+                  </button>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* Main Application Container */}
+          <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+            {/* AUTHENTICATION GUARD: Prompt Login if trying to access protected views without logging in */}
+            {!currentUser && ['report', 'analysis', 'my-reports', 'municipal', 'simulator'].includes(view) && (
+              <div className="max-w-md mx-auto text-center space-y-5 py-12 glass-panel p-8 rounded-3xl border border-rose-500/30 shadow-2xl">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-rose-950/80 border border-rose-500/40 flex items-center justify-center text-3xl">
+                  🔒
+                </div>
+                <div className="space-y-2">
+                  <h2 className="text-xl font-black text-white">Authentication Required</h2>
+                  <p className="text-xs text-slate-300">
+                    This portal contains protected municipal information. You must log in with your account to access this feature.
+                  </p>
+                </div>
+                <button
+                  onClick={() => setView('login')}
+                  className="w-full py-3 rounded-2xl font-bold text-xs text-white bg-gradient-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 shadow-xl shadow-indigo-500/30 transition-all"
+                >
+                  🔑 Proceed to Stakeholder Login
+                </button>
+              </div>
+            )}
+
+            {/* ROLE GUARD: Block Citizens from Municipal Portal */}
+            {currentUser && currentUser.role === 'citizen' && ['municipal', 'simulator'].includes(view) && (
+              <div className="max-w-md mx-auto text-center space-y-5 py-12 glass-panel p-8 rounded-3xl border border-amber-500/30 shadow-2xl">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-950/80 border border-amber-500/40 flex items-center justify-center text-3xl">
+                  🛡️
+                </div>
+                <div className="space-y-2">
+                  <h2 className="text-xl font-black text-white">Municipal Officer Access Only</h2>
+                  <p className="text-xs text-slate-300">
+                    Your current account (<b>Citizen Account</b>) does not have officer dispatch privileges.
+                  </p>
+                </div>
+                <button
+                  onClick={() => { setCurrentUser(null); setView('login'); }}
+                  className="w-full py-3 rounded-2xl font-bold text-xs text-white bg-slate-800 hover:bg-slate-700 border border-slate-700 transition-all"
+                >
+                  Log In as Municipal Officer
+                </button>
+              </div>
+            )}
+
+            {/* VIEW 0: LOGIN & STAKEHOLDER SELECTOR */}
+            {view === 'login' && (
+              <div className="max-w-md mx-auto space-y-6 py-6">
+                <div className="text-center space-y-2">
+                  <h1 className="text-3xl font-extrabold text-white">Tri-Party Platform Authentication</h1>
+                  <p className="text-xs text-slate-400">Select your authorization role to enter the CityNova ecosystem.</p>
+                </div>
+
+                <form onSubmit={handleLogin} className="glass-panel p-8 rounded-3xl space-y-5 border border-slate-800 shadow-2xl">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase text-slate-300">Choose Ecosystem Role</label>
+                    <div className="grid grid-cols-3 gap-2 p-1 rounded-xl bg-slate-900 border border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => { setLoginRole('citizen'); setLoginEmail('citizen@civix.gov'); }}
+                        className={`py-2 rounded-lg text-xs font-bold transition-all ${loginRole === 'citizen' ? 'bg-sky-500 text-white shadow' : 'text-slate-400'}`}
+                      >
+                        🧑‍💼 Citizen
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setLoginRole('municipal'); setLoginEmail('admin@civix.gov'); }}
+                        className={`py-2 rounded-lg text-xs font-bold transition-all ${loginRole === 'municipal' ? 'bg-indigo-600 text-white shadow' : 'text-slate-400'}`}
+                      >
+                        🛡️ Municipal
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setLoginRole('government'); setLoginEmail('gov@civix.gov'); }}
+                        className={`py-2 rounded-lg text-xs font-bold transition-all ${loginRole === 'government' ? 'bg-purple-600 text-white shadow' : 'text-slate-400'}`}
+                      >
+                        🏛️ Government
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase text-slate-300">Official Email</label>
+                    <input type="email" required value={loginEmail} onChange={(e) => setLoginEmail(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none" />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase text-slate-300">Security Key</label>
+                    <input type="password" required value={loginPassword} onChange={(e) => setLoginPassword(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200 focus:outline-none" />
+                  </div>
+
+                  <button type="submit" className="w-full py-4 rounded-2xl font-bold text-sm text-white bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 shadow-xl hover:scale-[1.01] transition-all">
+                    Authenticate & Enter Platform
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* VIEW 1: LANDING PAGE & INNOVATION EDGE */}
+            {view === 'landing' && (
+              <div className="space-y-12">
+                <section className="glass-panel p-8 sm:p-12 rounded-3xl text-center sm:text-left space-y-6 relative overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-center sm:justify-start gap-3">
+                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-sky-950 text-sky-300 border border-sky-500/40">Multimodal AI Vision Engine</span>
+                    <AiBadge provider="Smart AI Vision Engine" />
+                  </div>
+                  <h1 className="text-4xl sm:text-6xl font-extrabold text-white leading-tight">
+                    CityNova: Smart City Digital Twin & <br/>
+                    <span className="gradient-text">Civic Intelligence Platform</span>
+                  </h1>
+                  <p className="text-slate-300 text-base sm:text-lg max-w-3xl">
+                    Bridging Citizens, Municipalities, and Government through Multi-Modal Vision AI Triage, Autonomous Spatial Clustering, and Real-Time 3D Urban Simulation.
+                  </p>
+                  <div className="flex flex-wrap gap-4 pt-2 justify-center sm:justify-start">
+                    <button onClick={() => setView('report')} className="px-8 py-4 rounded-2xl font-bold text-sm text-white bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 shadow-xl hover:scale-105 transition-all">
+                      📷 1. Citizen Portal
+                    </button>
+                    <button onClick={() => setView('municipal')} className="px-8 py-4 rounded-2xl font-bold text-sm text-slate-200 bg-slate-800 hover:bg-slate-700 border border-slate-700">
+                      🛡️ 2. Municipal Operations
+                    </button>
+                    <button onClick={() => setView('simulator')} className="px-8 py-4 rounded-2xl font-bold text-sm text-purple-300 bg-purple-950/60 hover:bg-purple-900 border border-purple-500/40">
+                      🏛️ 3. Digital Twin Simulator
+                    </button>
+                  </div>
+                </section>
+
+                {/* Quantifiable Smart City Outcomes Banner (Slide 27) */}
+                <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+                  <div className="glass-card p-6 rounded-2xl text-center space-y-1">
+                    <p className="text-4xl font-black text-sky-400">65%</p>
+                    <p className="text-xs font-bold text-slate-300 uppercase">Faster Ticket Triage</p>
+                  </div>
+                  <div className="glass-card p-6 rounded-2xl text-center space-y-1">
+                    <p className="text-4xl font-black text-emerald-400">40%</p>
+                    <p className="text-xs font-bold text-slate-300 uppercase">Cost Savings</p>
+                  </div>
+                  <div className="glass-card p-6 rounded-2xl text-center space-y-1">
+                    <p className="text-4xl font-black text-purple-400">80%</p>
+                    <p className="text-xs font-bold text-slate-300 uppercase">Higher Citizen Trust</p>
+                  </div>
+                  <div className="glass-card p-6 rounded-2xl text-center space-y-1">
+                    <p className="text-4xl font-black text-indigo-400">90%</p>
+                    <p className="text-xs font-bold text-slate-300 uppercase">Risk Reduction</p>
+                  </div>
+                </div>
+
+                {/* Why CityNova Edge (Slide 4 & 26) */}
+                <div className="space-y-4">
+                  <h2 className="text-2xl font-extrabold text-white text-center">Why CityNova Outperforms Legacy Civic Systems</h2>
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                    <div className="glass-card p-5 rounded-2xl space-y-2 border border-sky-500/30">
+                      <div className="text-sky-400 font-bold text-sm">Multi-Issue Vision AI</div>
+                      <p className="text-xs text-slate-300">Legacy: 1 photo = 1 issue.<br/><b>CityNova:</b> Detects potholes, garbage, streetlights, and leaks simultaneously in ONE image.</p>
+                    </div>
+                    <div className="glass-card p-5 rounded-2xl space-y-2 border border-indigo-500/30">
+                      <div className="text-indigo-400 font-bold text-sm">Autonomous Spatial Clustering</div>
+                      <p className="text-xs text-slate-300">Legacy: Thousands of duplicates.<br/><b>CityNova:</b> Merges duplicate reports within 50m into a single Master Ticket.</p>
+                    </div>
+                    <div className="glass-card p-5 rounded-2xl space-y-2 border border-rose-500/30">
+                      <div className="text-rose-400 font-bold text-sm">Urgency & Risk Matrix</div>
+                      <p className="text-xs text-slate-300">Legacy: Linear waiting queue.<br/><b>CityNova:</b> Dynamic Tier 1 (Emergency), Tier 2 (High), Tier 3 (Standard) scoring.</p>
+                    </div>
+                    <div className="glass-card p-5 rounded-2xl space-y-2 border border-purple-500/30">
+                      <div className="text-purple-400 font-bold text-sm">Integrated Digital Twin</div>
+                      <p className="text-xs text-slate-300">Legacy: Static spreadsheets.<br/><b>CityNova:</b> Predictive simulation & macro city health index.</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 2: CITIZEN PORTAL (Slide 9 & 10) */}
+            {currentUser && view === 'report' && (
+              <div className="max-w-3xl mx-auto space-y-6">
+                <div className="text-center space-y-2">
+                  <AiBadge provider="Smart AI Vision Engine" />
+                  <h1 className="text-3xl font-extrabold text-white">Frictionless Citizen Reporting</h1>
+                  <p className="text-xs text-slate-400">Multi-Modal Intake: Photo, Voice (Whisper STT), and Text with Auto-GPS.</p>
+                </div>
+
+                <form onSubmit={handleRunAnalysis} className="glass-panel p-8 rounded-3xl space-y-6">
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase text-slate-300">1. Upload Street Photo (Multi-Problem Vision AI) *</label>
+                    <div className="border-2 border-dashed border-slate-700 hover:border-sky-500 rounded-2xl p-6 text-center bg-slate-900/50 cursor-pointer relative">
+                      <input type="file" accept="image/*" onChange={handleImageSelect} className="absolute inset-0 opacity-0 cursor-pointer w-full h-full" />
+                      {imagePreview ? (
+                        <img src={imagePreview} alt="Preview" className="max-h-64 mx-auto rounded-xl border border-slate-700 object-cover" />
+                      ) : (
+                        <div className="space-y-2 py-4">
+                          <div className="text-3xl">📸</div>
+                          <p className="text-sm font-semibold text-slate-200">Click or drag & drop street photo</p>
+                          <p className="text-xs text-slate-400">CiviX detects multiple issues (pothole + garbage + streetlight + leaks) from 1 image</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Voice Note Recording Simulator (Slide 9) */}
+                  <div className="p-4 rounded-2xl bg-slate-900 border border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-sky-400 uppercase">2. Voice Description (Whisper STT Engine)</span>
+                      <button type="button" onClick={handleToggleVoiceRecord} className={`px-3 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 ${isRecording ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-800 text-slate-200 border border-slate-700'}`}>
+                        🎙️ {isRecording ? 'Recording Speech...' : 'Record Voice Note'}
+                      </button>
+                    </div>
+                    {voiceText && <p className="text-xs text-emerald-400 italic">{voiceText}</p>}
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase text-slate-300">3. GPS Coordinates</label>
+                    <input type="text" value={locationName} onChange={(e) => setLocationName(e.target.value)} className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200" />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="block text-xs font-bold uppercase text-slate-300">4. Text Description / Context</label>
+                    <textarea rows={3} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Describe the incident..." className="w-full px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200 resize-none" />
+                  </div>
+
+                  <button type="submit" disabled={loading} className="w-full py-4 rounded-2xl font-bold text-sm text-white bg-gradient-to-r from-sky-500 via-indigo-600 to-purple-600 shadow-xl disabled:opacity-50">
+                    {loading ? "Analyzing Image with AI Vision..." : "✨ Run Multimodal AI Vision Inspection"}
+                  </button>
+                </form>
+              </div>
+            )}
+
+            {/* VIEW 3: ANALYSIS RESULT VIEW (Slide 10-13) */}
+            {view === 'analysis' && analysisData && (
+              <div className="max-w-4xl mx-auto space-y-6">
+                <div className="flex items-center justify-between glass-panel p-6 rounded-3xl border border-slate-800">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-xs font-bold text-sky-400 uppercase">Analysis Complete</span>
+                      <AiBadge provider={analysisData.ai_provider} />
+                    </div>
+                    <h1 className="text-2xl font-extrabold text-white">Multimodal AI Vision Inspection</h1>
+                    <p className="text-xs text-slate-400">Location: {analysisData.location_name}</p>
+                  </div>
+                  <button onClick={handleConfirmSubmitReport} disabled={loading} className="px-6 py-3 rounded-xl font-bold text-xs text-white bg-gradient-to-r from-sky-500 to-indigo-600 shadow-lg">
+                    {loading ? "Creating Tickets..." : "✓ Confirm & Dispatch Complaint"}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <div className="space-y-4">
+                    <div className="glass-card p-4 rounded-2xl space-y-2">
+                      <span className="text-xs font-bold text-slate-300 uppercase">Original Image</span>
+                      <img src={analysisData.image_preview} alt="Inspected" className="w-full h-44 object-cover rounded-xl border border-slate-700" />
+                    </div>
+
+                    <div className="glass-card p-4 rounded-2xl space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-300 uppercase">Authenticity Shield</span>
+                        <span className="text-xs font-bold px-2 py-0.5 rounded bg-emerald-950 text-emerald-300">{analysisData.authenticity.status} ({analysisData.authenticity.confidence}%)</span>
+                      </div>
+                      <p className="text-xs text-slate-400">{analysisData.authenticity.reason}</p>
+                    </div>
+
+                    {analysisData.duplicate_check && analysisData.duplicate_check.is_duplicate && (
+                      <div className="glass-card p-4 rounded-2xl border border-amber-500/40 bg-amber-950/30 space-y-2">
+                        <span className="text-xs font-bold text-amber-300 uppercase">Duplicate Merged into Master Ticket</span>
+                        <p className="text-xs text-slate-300">{analysisData.duplicate_check.reason}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-2 space-y-4">
+                    <h2 className="text-lg font-extrabold text-white">Multi-Issue Vision Detection ({analysisData.issues.length} Problems Identified)</h2>
+                    {analysisData.issues.map((iss, idx) => (
+                      <div key={idx} className="glass-panel p-5 rounded-2xl space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <span className="w-6 h-6 rounded-lg bg-sky-500/20 text-sky-400 font-bold text-xs flex items-center justify-center">#{idx + 1}</span>
+                            <h3 className="text-base font-bold text-white">{iss.issue_type}</h3>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <PriorityBadge priority={iss.priority} severity={iss.severity} />
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-500/30">Dept: {iss.department}</span>
+                          </div>
+                        </div>
+                        <p className="text-xs text-slate-300">{iss.description}</p>
+                        <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1">
+                          <span className="text-xs font-bold text-sky-400">AI Risk Justification</span>
+                          <p className="text-xs text-slate-400 italic">"{iss.reason}"</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 4: MUNICIPALITY OPERATIONS CENTER (Slide 15-17) */}
+            {currentUser && currentUser.role !== 'citizen' && view === 'municipal' && (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between glass-panel p-6 rounded-3xl border border-slate-800">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-xs font-bold px-2 py-0.5 rounded bg-sky-950 text-sky-400 border border-sky-500/30">Operations Portal</span>
+                      <AiBadge provider="Smart AI Vision Engine" />
+                    </div>
+                    <h1 className="text-3xl font-extrabold text-white">Municipality Operations & Engineer Dispatch</h1>
+                    <p className="text-xs text-slate-400">AI Task Matrix, SLA Escalation Timers, and Before/After Proof Verification.</p>
+                  </div>
+                  <button onClick={fetchDashboardData} className="px-4 py-2 rounded-xl text-xs font-bold text-slate-200 bg-slate-800 hover:bg-slate-700">🔄 Refresh Data</button>
+                </div>
+
+                <div className="space-y-2">
+                  <h2 className="text-lg font-extrabold text-white">📍 Live Infrastructure Heatmap & Decay Zones</h2>
+                  <MapView points={filteredTickets} height="360px" />
+                </div>
+
+                <div className="glass-panel p-4 rounded-2xl flex flex-wrap gap-3">
+                  <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search ticket #, issue..." className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200" />
+                  <select value={filterPriority} onChange={(e) => setFilterPriority(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+                    <option value="">All Priorities</option>
+                    <option value="Emergency">Tier 1 Emergency</option>
+                    <option value="High">Tier 2 High Impact</option>
+                    <option value="Standard">Tier 3 Standard</option>
+                  </select>
+                  <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} className="px-3 py-2 rounded-xl bg-slate-900 border border-slate-700 text-xs text-slate-200">
+                    <option value="">All Statuses</option>
+                    <option value="Received">Received</option>
+                    <option value="AI Verified">AI Verified</option>
+                    <option value="Assigned">Assigned</option>
+                    <option value="In Progress">In Progress</option>
+                    <option value="Resolved">Resolved</option>
+                  </select>
+                </div>
+
+                <div className="space-y-3">
+                  <h2 className="text-lg font-extrabold text-white">📋 AI Urgency & Risk Queue ({filteredTickets.length} Tickets)</h2>
+                  {filteredTickets.map((t) => (
+                    <div key={t.id} className="glass-panel p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border border-slate-800">
+                      <div className="flex items-start gap-4">
+                        <img src={t.image_url} alt="Thumb" className="w-16 h-16 object-cover rounded-xl border border-slate-700 shrink-0" />
+                        <div className="space-y-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-sm text-sky-400">{t.ticket_number}</span>
+                            <PriorityBadge priority={t.priority} severity={t.severity} />
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-indigo-950 text-indigo-300">{t.department_name}</span>
+                          </div>
+                          <h3 className="font-bold text-sm text-white">{t.issue_type}</h3>
+                          <p className="text-xs text-slate-400">{t.location_name} • {t.description}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3">
+                        <select value={t.status} onChange={(e) => handleStatusUpdate(t.id, e.target.value)} className="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-emerald-400">
+                          <option value="Received">Received</option>
+                          <option value="AI Verified">AI Verified</option>
+                          <option value="Assigned">Assigned</option>
+                          <option value="In Progress">In Progress</option>
+                          <option value="Resolved">Resolved</option>
+                        </select>
+
+                        <button onClick={() => setSelectedTicket(t)} className="px-3.5 py-1.5 rounded-xl text-xs font-bold text-white bg-slate-800 hover:bg-slate-700 border border-slate-700">
+                          Inspect & Proof
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 5: GOVERNMENT DIGITAL TWIN & URBAN SIMULATOR (Slide 18-22) */}
+            {currentUser && currentUser.role !== 'citizen' && view === 'simulator' && (
+              <div className="space-y-6">
+                <div className="glass-panel p-6 rounded-3xl border border-purple-500/30 bg-purple-950/20">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-xs font-bold px-2.5 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-500/40">Government Portal</span>
+                    <span className="text-xs text-purple-300">Macro Predictive Decision Support</span>
+                  </div>
+                  <h1 className="text-3xl font-extrabold text-white">Smart City 3D Digital Twin & Innovation Simulator</h1>
+                  <p className="text-xs text-slate-300">Test infrastructure projects virtually before investing capital expenditure ("Test Before You Build").</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  <form onSubmit={handleRunDigitalTwinSimulation} className="glass-panel p-6 rounded-3xl space-y-5 border border-slate-800">
+                    <h3 className="text-sm font-bold text-white uppercase">Configure Infrastructure Project</h3>
+
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-slate-300 uppercase">Urban Project Type</label>
+                      <select value={simProject} onChange={(e) => setSimProject(e.target.value)} className="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-slate-700 text-xs font-semibold text-slate-200">
+                        <option value="flood_defenses">🌊 Flood Defenses & Smart Storm Drainage (Downtown)</option>
+                        <option value="ev_grid">⚡ EV Grid Placement & Solar Streetlamps (West Ward)</option>
+                        <option value="road_resurface">🛣️ Polymer Asphalt Road Resurfacing (Metro Avenue)</option>
+                        <option value="transit_ai">🚍 Public Transport & Traffic Pinch Point AI</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex justify-between text-xs font-bold text-slate-300">
+                        <span className="uppercase">Allocated Budget ($)</span>
+                        <span className="text-sky-400">${simBudget.toLocaleString()}</span>
+                      </div>
+                      <input type="range" min="100000" max="5000000" step="100000" value={simBudget} onChange={(e) => setSimBudget(Number(e.target.value))} className="w-full accent-sky-500" />
+                    </div>
+
+                    <button type="submit" className="w-full py-3.5 rounded-2xl font-bold text-xs text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 shadow-xl transition-all">
+                      🚀 Run Digital Twin Virtual Simulation
+                    </button>
+                  </form>
+
+                  <div className="md:col-span-2 glass-panel p-6 rounded-3xl space-y-5 border border-slate-800">
+                    <h3 className="text-sm font-bold text-white uppercase">Predicted Real-World Impact & Optimization</h3>
+
+                    {simResult ? (
+                      <div className="space-y-6">
+                        <div className="grid grid-cols-3 gap-3">
+                          <div className="glass-card p-4 rounded-2xl text-center space-y-1">
+                            <p className="text-3xl font-black text-emerald-400">-{simResult.complaint_reduction}%</p>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase">Predicted Issue Reduction</p>
+                          </div>
+                          <div className="glass-card p-4 rounded-2xl text-center space-y-1">
+                            <p className="text-3xl font-black text-sky-400">{simResult.health_impact}</p>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase">Health Index Boost</p>
+                          </div>
+                          <div className="glass-card p-4 rounded-2xl text-center space-y-1">
+                            <p className="text-3xl font-black text-indigo-400">{simResult.roi}</p>
+                            <p className="text-[10px] font-bold text-slate-400 uppercase">Capital Cost ROI</p>
+                          </div>
+                        </div>
+
+                        <div className="p-4 rounded-2xl bg-indigo-950/40 border border-indigo-500/30 text-xs text-indigo-200 space-y-2">
+                          <span className="font-bold text-indigo-300 text-sm">Simulated Virtual Outcome:</span>
+                          <p>{simResult.summary}</p>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-center py-12 text-slate-400 text-xs space-y-2">
+                        <p className="text-3xl">🔮</p>
+                        <p>Configure project parameters on the left and click <b>Run Digital Twin Simulation</b> to predict real-world outcome.</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 6: CITY INTELLIGENCE METRICS */}
+            {view === 'intelligence' && (
+              <div className="space-y-6">
+                <div className="glass-panel p-6 rounded-3xl border border-slate-800">
+                  <h1 className="text-3xl font-extrabold text-white">Macro Government City Intelligence</h1>
+                  <p className="text-xs text-slate-400">Infrastructure Health Score, Ward-level complaint decay, and contractor accountability.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                  <div className="glass-card p-6 rounded-3xl border border-slate-800 text-center space-y-2">
+                    <span className="text-xs font-bold text-slate-400 uppercase">Infrastructure Health Score</span>
+                    <div className="text-5xl font-black text-emerald-400">{intelMetrics ? intelMetrics.health_score : 84} <span className="text-lg text-slate-400">/ 100</span></div>
+                    <p className="text-[11px] text-emerald-300 font-semibold">Optimal Structural Resilience</p>
+                  </div>
+
+                  <div className="glass-card p-6 rounded-3xl border border-slate-800 space-y-1">
+                    <span className="text-xs font-bold text-slate-400 uppercase">Active Emergency Zones</span>
+                    <p className="text-3xl font-black text-rose-400">{intelMetrics ? intelMetrics.active_emergency_zones : 2}</p>
+                    <p className="text-[11px] text-slate-400">Downtown & South Ward live wires</p>
+                  </div>
+
+                  <div className="glass-card p-6 rounded-3xl border border-slate-800 space-y-1">
+                    <span className="text-xs font-bold text-slate-400 uppercase">Total Wards</span>
+                    <p className="text-3xl font-black text-sky-400">4 Wards</p>
+                    <p className="text-[11px] text-slate-400">Central, North, South, West Wards</p>
+                  </div>
+
+                  <div className="glass-card p-6 rounded-3xl border border-slate-800 space-y-1">
+                    <span className="text-xs font-bold text-slate-400 uppercase">Top Reported Issue</span>
+                    <p className="text-2xl font-black text-white">Road Potholes</p>
+                    <p className="text-[11px] text-slate-400">42% of total complaints</p>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <h2 className="text-lg font-extrabold text-white">📍 GIS Infrastructure Decay Heatmap</h2>
+                  <MapView points={tickets} height="380px" />
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 7: 3D VR DIGITAL TWIN ENVIRONMENT */}
+            {view === 'vr-twin' && (
+              <div className="space-y-6">
+                <div className="flex items-center justify-between glass-panel p-6 rounded-3xl border border-indigo-500/30 bg-gradient-to-r from-slate-950 via-indigo-950/40 to-slate-950">
+                  <div>
+                    <div className="flex items-center gap-2 mb-1">
+                      <span className="text-xs font-black px-2 py-0.5 rounded bg-indigo-950 text-indigo-300 border border-indigo-500/40">
+                        WebXR 3D Spatial Environment
+                      </span>
+                      <AiBadge provider="Smart AI Vision Engine" />
+                    </div>
+                    <h1 className="text-3xl font-extrabold text-white">City Spatial Digital Twin</h1>
+                    <p className="text-xs text-slate-300">Immersive 3D Virtual Reality infrastructure management. Inspect municipal complaints, monitor ward health indices, and experience spatial city telemetry.</p>
+                  </div>
+                </div>
+
+                <VrDigitalTwinCanvas tickets={tickets} onSelectTicket={(t) => setSelectedTicket(t)} />
+              </div>
+            )}
+          </main>
+
+          {/* Modal for Ticket Repair Proof Verification */}
+          {selectedTicket && (
+            <div className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4">
+              <div className="glass-panel p-6 rounded-3xl max-w-2xl w-full space-y-4 border border-slate-700 relative max-h-[90vh] overflow-y-auto">
+                <button onClick={() => setSelectedTicket(null)} className="absolute top-4 right-4 text-slate-400 hover:text-white font-bold">✕</button>
+                <h3 className="text-xl font-bold text-white">Ticket Verification: {selectedTicket.ticket_number}</h3>
+
+                {/* AI Inspection Engine Header Banner */}
+                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 text-xs flex items-center justify-between">
+                  <span className="font-semibold text-slate-300">AI Inspection Engine</span>
+                  {selectedTicket.verification_ai_provider === "AI Verification Unavailable" ? (
+                    <span className="px-2.5 py-1 rounded-full bg-amber-950/80 border border-amber-500/40 text-amber-300 font-bold text-[11px] flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                      AI Verification Unavailable
+                    </span>
+                  ) : (
+                    <span className="px-2.5 py-1 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 font-bold text-[11px] flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                      Gemini Multimodal AI ● Active
+                    </span>
+                  )}
+                </div>
+                
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <span className="text-xs font-bold text-rose-400 uppercase tracking-wider">BEFORE REPAIR</span>
+                    <img src={selectedTicket.image_url} alt="Before" className="w-full h-40 object-cover rounded-xl mt-1 border border-slate-700" />
+                  </div>
+                  <div>
+                    <span className="text-xs font-bold text-emerald-400 uppercase tracking-wider">AFTER REPAIR</span>
+                    {selectedTicket.after_image_url ? (
+                      <img src={selectedTicket.after_image_url} alt="After" className="w-full h-40 object-cover rounded-xl mt-1 border border-slate-700" />
+                    ) : (
+                      <div className="border-2 border-dashed border-slate-700 rounded-xl p-4 text-center mt-1">
+                        <input type="file" accept="image/*" onChange={handleAfterImageSelect} className="w-full text-xs text-slate-300" />
+                        {afterPreview && <img src={afterPreview} alt="Preview" className="max-h-24 mx-auto mt-2 rounded" />}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {selectedTicket.verification_status ? (
+                  <div className={`p-4 rounded-2xl border text-xs space-y-3 ${
+                    selectedTicket.verification_status === 'VERIFIED' || selectedTicket.verification_status === 'Verified' || selectedTicket.verification_status === 'Rectified'
+                      ? 'bg-emerald-950/60 border-emerald-500/40 text-emerald-300'
+                      : selectedTicket.verification_status === 'REJECTED'
+                      ? 'bg-rose-950/60 border-rose-500/40 text-rose-300'
+                      : 'bg-amber-950/60 border-amber-500/40 text-amber-300'
+                  }`}>
+                    <div className="flex items-center justify-between font-extrabold text-sm border-b border-slate-800/80 pb-2">
+                      <span>Status: <strong className="uppercase">{selectedTicket.verification_status}</strong></span>
+                      <span className="px-2.5 py-0.5 rounded-full bg-slate-900 border border-slate-700 text-xs text-white">
+                        Match Score: {selectedTicket.match_score || 0}%
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px] font-semibold">
+                      <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                        <span className="text-slate-400">Issue Match:</span>
+                        <span className={selectedTicket.same_issue ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                          {selectedTicket.same_issue ? "YES" : "NO"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                        <span className="text-slate-400">Repair Evidence:</span>
+                        <span className={selectedTicket.repair_evidence ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                          {selectedTicket.repair_evidence ? "YES" : "NO"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                        <span className="text-slate-400">Location Consistency:</span>
+                        <span className={selectedTicket.same_location_context ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                          {selectedTicket.same_location_context ? "YES" : "NO"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                        <span className="text-slate-400">AI Confidence:</span>
+                        <span className="text-sky-300 font-bold">{selectedTicket.verification_confidence || selectedTicket.match_score || 0}%</span>
+                      </div>
+                    </div>
+
+                    {selectedTicket.notes && (
+                      <div className="pt-2 border-t border-slate-800/80 space-y-1">
+                        <span className="text-[10px] uppercase font-bold text-slate-400 tracking-wider">AI Evaluation Reason:</span>
+                        <p className="leading-relaxed opacity-95 text-slate-200 text-xs">{selectedTicket.notes}</p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <button onClick={handleUploadRepairProof} disabled={!afterFile || isVerifying} className="w-full py-3 rounded-xl font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50">
+                    {isVerifying ? "Verifying Repair..." : "Submit After Photo for Visual Verification"}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Footer */}
+          <footer className="border-t border-slate-800 bg-slate-950 py-6 px-4 text-center text-xs text-slate-500">
+            CityNova — Empowering Citizens. Optimizing Cities. Powered by Smart AI Vision.
+          </footer>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+  </script>
+</body>
+</html>
